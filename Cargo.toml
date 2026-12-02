@@ -51,9 +51,7 @@ futures = "0.3"
 ikigai-conformance = "0.16.0"
 # The REPL engine tests routing the real kernel cannot see: an unnamed piped
 # value fills the one declared argument left unnamed.
-ikigai-engine = "0.6.0"
-# Remove the test-only alias when ikigai-engine moves to core 0.5.
-ikigai-core-04 = { package = "ikigai-core", version = "0.4.3" }
+ikigai-engine = "0.8.0"
 # The engine reads each contract as `Meta as=application/json`; the test kernel has
 # to be able to answer, or the engine fails open and the pipeline tests prove nothing.
 serde_json = "1"
