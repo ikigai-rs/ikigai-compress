@@ -18,10 +18,7 @@
 use std::sync::Arc;
 
 use futures::executor::block_on;
-use ikigai_core_04::{
-    Description, Endpoint, EndpointSpace, Error, Exact, Invocation, Kernel, MetaRenderer, ReprType,
-    Representation,
-};
+use ikigai_core::{Description, Kernel, MetaRenderer, ReprType, Representation};
 use ikigai_engine::{Action, Engine};
 
 /// The contract renderer the engine actually asks for. Without it these tests
@@ -33,7 +30,7 @@ impl MetaRenderer for JsonRenderer {
         &self,
         description: &Description,
         _target: &ReprType,
-    ) -> ikigai_core_04::Result<Representation> {
+    ) -> ikigai_core::Result<Representation> {
         Ok(Representation::new(
             ReprType::new("application/json"),
             serde_json::to_vec(description).expect("serialize description"),
@@ -41,73 +38,9 @@ impl MetaRenderer for JsonRenderer {
     }
 }
 
-// Remove this bridge when ikigai-engine moves to core 0.5. The old kernel
-// serves contract queries and drives routing. The new kernel owns the real
-// module and executes the requests the engine routed. Only JSON crosses.
-struct CompressionBridge {
-    kernel: Arc<ikigai_core::Kernel>,
-    description: Description,
-}
-
-#[async_trait::async_trait]
-impl Endpoint for CompressionBridge {
-    async fn invoke(&self, inv: &Invocation<'_>) -> ikigai_core_04::Result<Representation> {
-        let request = serde_json::to_string(inv.request).expect("encode routed request");
-        let request = serde_json::from_str(&request).expect("decode routed request");
-        match self
-            .kernel
-            .issue(request, &ikigai_core::Capability::root())
-            .await
-        {
-            Ok(repr) => {
-                let json = serde_json::to_string(&repr).expect("encode compression response");
-                Ok(serde_json::from_str(&json).expect("decode compression response"))
-            }
-            Err(error) => {
-                let json = error.to_json().to_string();
-                let value = serde_json::from_str(&json).expect("decode error JSON");
-                Err(Error::from_json(&value).expect("decode compression refusal"))
-            }
-        }
-    }
-
-    fn name(&self) -> &str {
-        &self.description.id
-    }
-
-    fn describe(&self) -> Description {
-        self.description.clone()
-    }
-}
-
-fn engine_space() -> Arc<EndpointSpace> {
-    let kernel = Arc::new(ikigai_core::Kernel::new(Arc::new(ikigai_compress::space())));
-    let mut space = EndpointSpace::new();
-    for target in [
-        "urn:compress:gzip",
-        "urn:decompress:gzip",
-        "urn:compress:zlib",
-        "urn:decompress:zlib",
-    ] {
-        let iri = ikigai_core::Iri::parse(target).unwrap();
-        let description = kernel
-            .describe(&iri)
-            .expect("compression endpoint is bound");
-        let json = serde_json::to_string(&description).expect("encode compression contract");
-        space = space.bind(
-            Exact::new(target),
-            CompressionBridge {
-                kernel: Arc::clone(&kernel),
-                description: serde_json::from_str(&json).expect("decode compression contract"),
-            },
-        );
-    }
-    Arc::new(space)
-}
-
 fn engine() -> Engine {
     Engine::new(Kernel::with_meta_renderer(
-        engine_space(),
+        Arc::new(ikigai_compress::space()),
         Arc::new(JsonRenderer),
     ))
 }
@@ -168,7 +101,7 @@ fn the_tests_above_would_notice_a_routing_defect() {
     //
     // So: the same line, on a kernel with no meta renderer, must FAIL — and fail
     // by not finding `content`.
-    let blind = Engine::new(Kernel::new(engine_space()));
+    let blind = Engine::new(Kernel::new(Arc::new(ikigai_compress::space())));
     let err = match block_on(blind.eval_async("source urn:compress:gzip hello")) {
         Action::Output(entry) => entry
             .result
